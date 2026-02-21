@@ -25,6 +25,7 @@ import WelcomePanel from "./components/WelcomePanel";
 import MapView from "./components/MapView";
 import { toast } from "sonner";
 import PWAPrompt from "./components/PWAPrompt";
+import axios from "axios";
 
 const ChangeView = ({ center }: { center: [number, number] }) => {
   const map = useMap();
@@ -118,38 +119,42 @@ export default function App() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.file) return alert("Pilih foto dulu!");
+    if (!form.file) return toast.error("Pilih foto dulu!");
+
     setLoading(true);
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
         const formData = new FormData();
-        formData.append("reporter_name", form.name);
-        formData.append("image", form.file!);
-        formData.append("latitude", pos.coords.latitude.toString());
-        formData.append("longitude", pos.coords.longitude.toString());
+        formData.append("file", form.file!);
+        formData.append("upload_preset", "relief_preset");
 
-        try {
-          await api.post("/reports", formData);
-          setForm({ name: "", file: null });
-          setPreview(null);
-          loadData();
-          toast.success("Laporan berhasil dikirim dan dianalisis AI!");
-          setShowForm(false);
-        } catch (err) {
-          console.error("Gagal kirim laporan", err);
-          toast.error("Gagal mengirim laporan. Coba lagi nanti.");
-        } finally {
-          setLoading(false);
-        }
-      },
-      () => {
-        toast.error(
-          "Gagal mendapatkan lokasi. Pastikan GPS aktif dan izinkan akses lokasi.",
+        const cloudRes = await axios.post(
+          "https://api.cloudinary.com/v1_1/dx0gnlfvf/image/upload",
+          formData,
         );
+
+        const imageUrl = cloudRes.data.secure_url;
+
+        await api.post("/reports", {
+          reporter_name: form.name,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          image_url: imageUrl,
+        });
+
+        toast.success("Analisis AI Berhasil!");
+        loadData();
+        setShowForm(false);
+      } catch (err: any) {
+        console.error("Detail Error Cloudinary:", err.response?.data);
+        toast.error(
+          err.response?.data?.error?.message || "Gagal upload ke Cloudinary",
+        );
+      } finally {
         setLoading(false);
-      },
-    );
+      }
+    });
   };
 
   const handleSelectReport = (report: Report) => {
